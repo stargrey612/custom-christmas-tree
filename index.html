@@ -12,6 +12,24 @@
 <script>
   // 没有 ?name= 时使用此名字。设为 '' 即隐藏第二行。
   const DEFAULT_NAME = 'You';
+  // MP3 与 HTML 一起托管，或使用允许直接播放的 HTTPS MP3 链接。
+  // 每首曲目的 id 必须唯一。发布后保持 id 不变，旧分享链接才能继续选中该曲。
+  // 下方文件名仅为格式示例。备好真实文件后替换 src，再取消对应行的注释。
+  const MUSIC_LIBRARY = [
+    { id: 'jingle-bells', title: 'Jingle Bells', artist: '八音盒 · 公版旋律', type: 'synth' },
+    { id: 'silent-night', title: 'Silent Night', artist: '八音盒 · 公版旋律', type: 'synth' },
+    // { id: 'first-snow', title: '初雪', artist: '填写歌手', type: 'mp3', src: './music/first-snow.mp3' },
+    // { id: 'jingle-bell-rock', title: 'Jingle Bell Rock', type: 'mp3', src: './music/jingle-bell-rock.mp3' },
+    // BEGIN GENERATED MP3 TRACKS
+    {"id": "auto-ariana-grande-santa-tell-me-7399c8b1db98aa552719f0c0", "title": "Santa Tell Me", "type": "mp3", "artist": "Ariana Grande", "src": "./music/auto-ariana-grande-santa-tell-me-7399c8b1db98aa552719f0c0-eb5fdc66d0f2d221348f2753-160k.mp3"},
+    {"id": "auto-atlasaudio-christmas-party-33afa821783c3b0c5f99d8ee", "title": "Christmas Party", "type": "mp3", "artist": "AtlasAudio", "src": "./music/auto-atlasaudio-christmas-party-33afa821783c3b0c5f99d8ee-a93048f64c4c236a2475667d-160k.mp3"},
+    {"id": "auto-atlasaudio-christmas-story-531502527ef33b5830f03ae7", "title": "Christmas Story", "type": "mp3", "artist": "AtlasAudio", "src": "./music/auto-atlasaudio-christmas-story-531502527ef33b5830f03ae7-ba02671c086740e7ffb6f2ad-160k.mp3"},
+    {"id": "auto-atlasaudio-merry-christmas-d69f553e28578d251b85a534", "title": "Merry Christmas", "type": "mp3", "artist": "AtlasAudio", "src": "./music/auto-atlasaudio-merry-christmas-d69f553e28578d251b85a534-907068792778bf01096046de-160k.mp3"},
+    {"id": "auto-exo-9b63a0911f732761750d07d6", "title": "첫 눈 (初雪)", "type": "mp3", "artist": "EXO", "src": "./music/auto-exo-9b63a0911f732761750d07d6-fd0f8ef995f738a9fc193460-160k.mp3"},
+    {"id": "auto-mariah-carey-all-i-want-for-christmas-is-y-e9ef96ac9ff78abc6b3ef6b1", "title": "All I Want For Christmas Is You (Original Version)", "type": "mp3", "artist": "Mariah Carey", "src": "./music/auto-mariah-carey-all-i-want-for-christmas-is-y-e9ef96ac9ff78abc6b3ef6b1-8799fbee002a69f2959a7373-160k.mp3"},
+    {"id": "auto-taylor-swift-last-christmas-b31460203cd8c4176761b3c2", "title": "Last Christmas", "type": "mp3", "artist": "Taylor Swift", "src": "./music/auto-taylor-swift-last-christmas-b31460203cd8c4176761b3c2-468120848a01d3413cfc9320-160k.mp3"},
+    // END GENERATED MP3 TRACKS
+  ];
 </script>
 <style>
   :root { color-scheme: dark; --ink: #e7f4ff; }
@@ -46,7 +64,7 @@
   }
   button, input { font: inherit; color: inherit; }
   button { cursor: pointer; }
-  button:focus-visible, input:focus-visible { outline: 2px solid #a6e3fd; outline-offset: 3px; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #a6e3fd; outline-offset: 3px; }
   #toggle {
     display: grid; place-items: center; margin-left: auto; width: 44px; height: 44px;
     border: 1px solid #aadaff45; border-radius: 50%; background: #101b31a8;
@@ -102,6 +120,18 @@
     border-radius: 8px;
   }
   .actions button:hover { background: #284764; }
+  #music-controls { margin-top: 12px; min-width: 0; }
+  #music-track { width: 100%; min-height: 44px; color: inherit; font: inherit; font-size: 16px;
+    background: #091327; border: 1px solid #a6cbe749; border-radius: 8px; padding: 7px; }
+  #music-controls .actions { margin-top: 6px; }
+  #music-controls button { flex: 1 1 auto; min-height: 44px; }
+  #music-unlock, #music-toast {
+    position: fixed; z-index: 2; left: 50%; transform: translateX(-50%);
+    max-width: calc(100% - 32px); margin: 0; padding: 8px 14px;
+    background: #11243beb; color: var(--ink); border: 1px solid #a6cbe749; border-radius: 12px;
+  }
+  #music-unlock { top: max(14px, env(safe-area-inset-top)); min-height: 44px; white-space: nowrap; }
+  #music-toast { bottom: max(16px, env(safe-area-inset-bottom)); pointer-events: none; text-align: center; }
   #status { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: #2a4866; color: #eff8ff; font-size: 12px; line-height: 1.45; }
   #status:empty { margin: 0; padding: 0; }
   #manual { margin-top: 8px; }
@@ -153,7 +183,8 @@
   @media (orientation: landscape) and (max-height: 480px) {
     #creator { width: min(620px, calc(100vw - 30px - env(safe-area-inset-left) - env(safe-area-inset-right))); padding: 18px; }
     #creator #panel { display: grid; grid-template-columns: minmax(0, .84fr) minmax(0, 1.16fr); column-gap: 16px; }
-    #creator #palette { grid-column: 2; grid-row: 1 / span 2; border: 0; margin: 0; padding: 0; }
+    #creator #palette { grid-column: 2; grid-row: 1 / span 3; border: 0; margin: 0; padding: 0; }
+    #creator #music-controls { grid-column: 1; }
     #creator .main-actions { grid-column: 1; align-self: end; }
     #creator #status, #creator #manual { grid-column: 1 / -1; }
   }
@@ -193,6 +224,16 @@
         <button id="reset-palette" type="button">恢复默认</button>
       </div>
     </details>
+    <div id="music-controls">
+      <label for="music-track">圣诞音乐</label>
+      <select id="music-track"></select>
+      <div class="actions">
+        <button id="music-toggle" type="button">播放音乐</button>
+        <button id="music-local" type="button">本地 MP3 试听</button>
+      </div>
+      <input id="music-file" type="file" accept="audio/*,.mp3" hidden>
+      <p id="music-message" role="status" hidden></p>
+    </div>
     <div class="actions main-actions">
       <button id="start" type="button" hidden>点亮圣诞树</button>
       <button id="copy" type="button">分享专属链接</button>
@@ -203,6 +244,9 @@
     <input id="manual" aria-label="专属链接" type="url" readonly hidden>
   </div>
 </aside>
+<audio id="music-audio" preload="none" loop></audio>
+<button id="music-unlock" type="button" hidden>轻触开启圣诞音乐</button>
+<p id="music-toast" role="status" hidden></p>
 <noscript>请启用 JavaScript 观看圣诞动画。</noscript>
 <script>
 (() => {
@@ -808,6 +852,230 @@
   const share = $('copy');
   const replayButton = $('replay');
   const customize = $('customize');
+  const trackSelect = $('music-track');
+  const musicToggle = $('music-toggle');
+  const musicFile = $('music-file');
+  const musicUnlock = $('music-unlock');
+  const localId = '__local__';
+  const tunes = {
+    'jingle-bells': { beat: .29, notes: [
+      [64,1],[64,1],[64,2],[64,1],[64,1],[64,2],[64,1],[67,1],[60,1.5],[62,.5],[64,3],[0,1],
+      [65,1],[65,1],[65,1.5],[65,.5],[65,1],[64,1],[64,1],[64,.5],[64,.5],
+      [64,1],[62,1],[62,1],[64,1],[62,2],[67,2],
+      [64,1],[64,1],[64,2],[64,1],[64,1],[64,2],[64,1],[67,1],[60,1.5],[62,.5],[64,3],[0,1],
+      [65,1],[65,1],[65,1.5],[65,.5],[65,1],[64,1],[64,1],[64,.5],[64,.5],
+      [67,1],[67,1],[65,1],[62,1],[60,4],[0,2]
+    ] },
+    'silent-night': { beat: .4, notes: [
+      [67,1.5],[69,.5],[67,1],[64,3],[67,1.5],[69,.5],[67,1],[64,3],
+      [74,2],[74,1],[71,3],[72,2],[72,1],[67,3],
+      [69,2],[69,1],[72,1.5],[71,.5],[69,1],[67,1.5],[69,.5],[67,1],[64,3],
+      [69,2],[69,1],[72,1.5],[71,.5],[69,1],[67,1.5],[69,.5],[67,1],[64,3],
+      [74,2],[74,1],[77,1.5],[74,.5],[71,1],[72,3],[76,3],
+      [72,1],[67,1],[64,1],[67,1.5],[65,.5],[62,1],[60,5],[0,2]
+    ] }
+  };
+  let musicTimer;
+  function notifyMusic(message) {
+    const notice = creator.open ? $('music-message') : $('music-toast');
+    clearTimeout(musicTimer);
+    $('music-message').hidden = $('music-toast').hidden = true;
+    notice.textContent = message;
+    notice.hidden = false;
+    musicTimer = setTimeout(() => { notice.hidden = true; }, 6000);
+  }
+
+  // 此管理器独占两套引擎。版本号让切歌、退后台前的异步播放请求失效。
+  class MusicPlayer {
+    constructor(media) {
+      this.media = media;
+      this.volume = .55;
+      this.version = 0;
+      this.voices = new Set();
+      media.loop = true;
+      media.addEventListener('error', () => {
+        if (this.active && this.track?.type === 'mp3' && media.error) this.fail(media.error);
+      });
+    }
+    switchTrack(track, autoplay = false) {
+      this.stopAll();
+      if (this.track?.id === localId) URL.revokeObjectURL(this.track.src);
+      this.track = track;
+      if (track?.type === 'mp3') this.media.src = track.src;
+      if (autoplay) this.play();
+    }
+    play() {
+      if (!this.track || this.active) return;
+      this.wanted = true;
+      if (document.hidden) return;
+      this.blocked = false;
+      this.active = true;
+      const version = ++this.version;
+      try {
+        if (this.track.type === 'mp3') {
+          this.media.volume = 0;
+          // 必须在调用栈内执行 play，保留 iOS 和微信所需的用户手势。
+          this.media.play().then(() => {
+            if (version !== this.version) return;
+            const startTime = performance.now();
+            this.fade = setInterval(() => {
+              this.fadeLevel = clamp((performance.now() - startTime) / 1000);
+              this.setVolume(this.volume);
+              if (this.fadeLevel === 1) clearInterval(this.fade);
+            }, 40);
+          }).catch(error => { if (version === this.version) this.fail(error); });
+          this.fadeLevel = 0;
+        } else {
+          const Audio = window.AudioContext || window.webkitAudioContext;
+          this.context ||= new Audio();
+          const context = this.context;
+          context.resume().then(() => {
+            if (version !== this.version) return;
+            if (context.state !== 'running') {
+              this.fail({ name: 'NotAllowedError' });
+              return;
+            }
+            this.startSynth();
+          }).catch(error => { if (version === this.version) this.fail(error); });
+        }
+      } catch (error) {
+        this.fail(error);
+      }
+      syncMusicControls();
+    }
+    startSynth() {
+      const context = this.context;
+      const tune = tunes[this.track.id];
+      if (!tune) { this.fail(new Error('Missing melody')); return; }
+      this.master = context.createGain();
+      this.master.connect(context.destination);
+      this.master.gain.setValueAtTime(0, context.currentTime);
+      this.master.gain.linearRampToValueAtTime(this.volume, context.currentTime + .75);
+      let index = this.noteIndex || 0;
+      let next = context.currentTime + .04;
+      const schedule = () => {
+        next = Math.max(next, context.currentTime);
+        while (next < context.currentTime + .12) {
+          const [midi, beats] = tune.notes[index];
+          if (midi) this.bell(midi, next);
+          next += beats * tune.beat;
+          index = (index + 1) % tune.notes.length;
+          this.noteIndex = index;
+        }
+      };
+      schedule();
+      this.scheduler = setInterval(schedule, 45);
+    }
+    bell(midi, time) {
+      const context = this.context;
+      const frequency = 440 * 2 ** ((midi - 69) / 12);
+      for (const [ratio, strength, decay] of [[1,.18,.95],[2,.049,.47],[3.99,.018,.22]]) {
+        const oscillator = context.createOscillator();
+        const envelope = context.createGain();
+        oscillator.frequency.value = frequency * ratio;
+        envelope.gain.setValueAtTime(.0001, time);
+        envelope.gain.exponentialRampToValueAtTime(strength, time + .012);
+        envelope.gain.exponentialRampToValueAtTime(.0001, time + decay);
+        oscillator.connect(envelope).connect(this.master);
+        this.voices.add(oscillator);
+        oscillator.onended = () => {
+          oscillator.disconnect();
+          envelope.disconnect();
+          this.voices.delete(oscillator);
+        };
+        oscillator.start(time);
+        oscillator.stop(time + decay);
+      }
+    }
+    setVolume(volume) {
+      this.volume = clamp(volume);
+      this.media.volume = this.volume * (this.fadeLevel ?? 1);
+      if (this.master) this.master.gain.setTargetAtTime(this.volume, this.context.currentTime, .05);
+    }
+    pause(keepIntent = false) {
+      ++this.version;
+      this.active = false;
+      if (!keepIntent) this.wanted = this.blocked = false;
+      clearInterval(this.fade);
+      clearInterval(this.scheduler);
+      this.media.pause();
+      this.master?.disconnect();
+      this.master = null;
+      for (const oscillator of this.voices) {
+        try { oscillator.stop(); } catch { /* 节点已经结束。 */ }
+      }
+      this.voices.clear();
+      syncMusicControls();
+    }
+    stopAll() {
+      this.pause();
+      this.noteIndex = 0;
+      if (this.media.hasAttribute('src')) {
+        this.media.removeAttribute('src');
+        this.media.load();
+      }
+    }
+    fail(error) {
+      const blocked = error?.name === 'NotAllowedError';
+      this.pause(blocked);
+      this.blocked = blocked;
+      syncMusicControls();
+      if (!blocked) notifyMusic('这首音乐无法播放，请检查音频文件或换一首。');
+      else if (creator.open) notifyMusic('点「播放音乐」即可开始试听。');
+    }
+  }
+  const music = new MusicPlayer($('music-audio'));
+  const tracks = new Map(MUSIC_LIBRARY.map(track => [track.id, track]));
+  const requestedMusic = query.get('music');
+  const defaultTrack = MUSIC_LIBRARY[0];
+  const initialTrack = requestedMusic === 'off' ? null : tracks.get(requestedMusic) ?? defaultTrack;
+  function syncMusicControls() {
+    musicToggle.textContent = music.active ? '静音' : '播放音乐';
+    musicToggle.disabled = !music.track;
+    musicUnlock.hidden = !playing || !music.blocked;
+  }
+  function renderTracks() {
+    trackSelect.replaceChildren(new Option('无音乐', 'off'));
+    for (const track of tracks.values()) {
+      trackSelect.add(new Option(track.artist ? `${track.title} · ${track.artist}` : track.title, track.id));
+    }
+    if (music.track?.id === localId) trackSelect.add(new Option(music.track.title, localId));
+    trackSelect.value = music.track?.id ?? 'off';
+    syncMusicControls();
+  }
+  music.switchTrack(initialTrack);
+  renderTracks();
+  trackSelect.addEventListener('change', () => {
+    const autoplay = playing || music.wanted;
+    music.switchTrack(tracks.get(trackSelect.value), autoplay);
+    renderTracks();
+    clearLinkStatus();
+  });
+  musicToggle.addEventListener('click', () => {
+    if (music.active) music.pause();
+    else music.play();
+  });
+  musicUnlock.addEventListener('click', () => music.play());
+  $('music-local').addEventListener('click', () => musicFile.click());
+  musicFile.addEventListener('change', () => {
+    const file = musicFile.files[0];
+    musicFile.value = '';
+    if (!file) return;
+    music.switchTrack({ id: localId, title: file.name, type: 'mp3', src: URL.createObjectURL(file) }, true);
+    renderTracks();
+    clearLinkStatus();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) music.pause(true);
+    else if (music.wanted && !music.blocked) music.play();
+  });
+  addEventListener('pagehide', event => {
+    if (event.persisted) music.pause(true);
+    else music.switchTrack(null);
+  });
+  addEventListener('pageshow', event => {
+    if (event.persisted && music.wanted && !music.blocked) music.play();
+  });
   const presets = [...$('presets').querySelectorAll('[data-preset]')];
   const pickers = Object.fromEntries(fields.map(key => [key, $(key === 'glow' ? 'greeting-color' : key)]));
   let pinned = false;
@@ -898,6 +1166,7 @@
 
   function openCreator() {
     playing = false;
+    music.pause();
     age = 0;
     pinned = hovered = false;
     clearLinkStatus();
@@ -916,6 +1185,7 @@
   }
   function showPlayer(fromCreator = false) {
     playing = true;
+    syncMusicControls();
     if (fromCreator) {
       creator.close();
       creator.classList.remove('leaving');
@@ -936,6 +1206,7 @@
   }
   start.addEventListener('click', () => {
     if (creator.classList.contains('leaving')) return;
+    music.play();
     creator.classList.add('leaving');
     panel.inert = true;
     if (reduceMotion.matches) showPlayer(true);
@@ -955,10 +1226,16 @@
     // URLSearchParams 负责转义中文、空格及符号，空名字也要保留。
     url.searchParams.set('name', nameInput.value.trim());
     for (const key of fields) url.searchParams.set(key, colors[key].slice(1));
+    url.searchParams.set('music', music.track?.id ?? 'off');
     url.searchParams.set('play', '1');
     return url;
   }
   share.addEventListener('click', async () => {
+    if (music.track?.id === localId) {
+      status.textContent = '本地试听文件无法随链接发送。请将 MP3 随网页一同托管，并在 MUSIC_LIBRARY 中登记，或改选曲库中的音乐。';
+      status.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     const url = shareUrl();
     const version = ++editVersion;
     manual.hidden = true;
@@ -1028,8 +1305,10 @@
   document.addEventListener('visibilitychange', syncAnimation);
   reduceMotion.addEventListener('change', syncMotionPreference);
   resize();
-  if (playing) showPlayer();
-  else openCreator();
+  if (playing) {
+    showPlayer();
+    music.play();
+  } else openCreator();
   syncMotionPreference();
 
 })();
