@@ -1,0 +1,1038 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#080d20">
+<title>定制圣诞树</title>
+<meta name="description" content="定制名字和极光配色，点亮圣诞树并分享祝福。">
+<meta property="og:title" content="定制圣诞树">
+<meta property="og:description" content="定制名字和极光配色，点亮圣诞树并分享祝福。">
+<meta property="og:type" content="website">
+<script>
+  // 没有 ?name= 时使用此名字。设为 '' 即隐藏第二行。
+  const DEFAULT_NAME = 'You';
+</script>
+<style>
+  :root { color-scheme: dark; --ink: #e7f4ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #080d20; color: var(--ink); font: 14px system-ui, sans-serif; overflow: hidden; touch-action: pan-x pan-y; }
+  [hidden] { display: none !important; }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100vh; height: 100dvh; display: block; }
+  #greeting {
+    --title-size: clamp(26px, min(9.4vw, 9.25vh), 105px);
+    --name-size: clamp(17px, min(5.6vw, 3.8vh), 44px);
+    position: fixed; inset-inline: 4%;
+    top: min(var(--greeting-y, 79%), calc(var(--scene-height, 100vh) - var(--title-size) * 1.2 - var(--name-size) * 1.44 - env(safe-area-inset-bottom) - 8px));
+    text-align: center;
+    pointer-events: none; color: var(--greeting-ink, #eff7ff);
+    text-shadow: 0 0 12px var(--greeting-glow, #a1d9ff93), 0 0 36px var(--greeting-halo, #699debbb), 0 3px 7px #040815;
+    font-family: "Great Vibes", "Snell Roundhand", "Edwardian Script ITC",
+      "Bickham Script Pro", "Apple Chancery", "Segoe Script", "Palatino Linotype", Georgia, serif;
+    font-style: italic;
+  }
+  #greeting h1, #recipient {
+    margin: 0; font-weight: 400; opacity: 0; transform: translateY(9px);
+    transition: opacity 1.25s ease, transform 1.25s ease;
+  }
+  #greeting h1 { font-size: var(--title-size); line-height: 1.06; }
+  #recipient { font-size: var(--name-size); margin: .08em auto 0; max-width: 90%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: .4em; }
+  #greeting.show h1, #greeting.show #recipient { opacity: 1; transform: none; }
+  #greeting.show #recipient { transition-delay: .48s; }
+  #greeting.reset * { transition: none; }
+  #controls {
+    position: fixed; right: max(14px, env(safe-area-inset-right));
+    top: max(14px, env(safe-area-inset-top)); z-index: 1;
+  }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #a6e3fd; outline-offset: 3px; }
+  #toggle {
+    display: grid; place-items: center; margin-left: auto; width: 44px; height: 44px;
+    border: 1px solid #aadaff45; border-radius: 50%; background: #101b31a8;
+    font-size: 21px; opacity: .65; transition: opacity .25s, background .25s;
+  }
+  #controls:hover #toggle, #toggle:focus-visible, #toggle[aria-expanded="true"] { opacity: 1; background: #182942; }
+  #controls #panel {
+    width: min(286px, calc(100vw - 32px)); margin-top: 7px; padding: 16px;
+    border-radius: 15px; border: 1px solid #b2deff39;
+    background: #0c172ce3; box-shadow: 0 12px 32px #03061190;
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    max-height: calc(100vh - 82px); max-height: calc(100dvh - 72px - env(safe-area-inset-top));
+    overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  }
+  #creator {
+    position: fixed; inset: 0; margin: auto;
+    width: min(430px, calc(100vw - 30px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    max-height: calc(100vh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 28px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    color: var(--ink); padding: clamp(16px, 4vw, 30px);
+    border-radius: 22px; border: 1px solid #a9d2f651;
+    background: linear-gradient(158deg, #14233be6, #0b1429ed 68%);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 14px 64px #02061399, inset 0 1px #eff9ff17;
+    overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    transition: opacity .23s ease, transform .23s ease;
+  }
+  #creator::backdrop { background: #05091b39; transition: opacity .23s ease; }
+  #creator.leaving, #creator.leaving::backdrop { opacity: 0; }
+  #creator.leaving { transform: translateY(7px); pointer-events: none; }
+  #creator-title { margin: 0 0 16px; font: 400 clamp(23px, 5vw, 29px)/1.2 "Songti SC", SimSun, serif; letter-spacing: .06em; outline: none; }
+  #panel { display: flex; flex-direction: column; }
+  #controls #palette { order: 1; }
+  #creator #palette summary { display: none; }
+  #creator #palette { padding-top: 8px; }
+  #creator .actions button, #controls .actions button { min-height: 44px; }
+  #creator #name { min-height: 44px; }
+  #creator .main-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  #creator .main-actions #start {
+    color: #0d2338; border-color: #d7f7ff; background: linear-gradient(145deg, #edfcff, #a9d9fb);
+    font-weight: 650; grid-column: 1 / -1;
+  }
+  #creator .main-actions #start:hover { background: #e2f8ff; }
+  #creator .main-actions #copy { grid-column: 1 / -1; }
+  label { display: block; margin-bottom: 7px; color: #d6e6f7; }
+  input {
+    width: 100%; background: #091327; border: 1px solid #a6cbe749; border-radius: 8px;
+    padding: 8px 10px; font-size: 16px;
+  }
+  .actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+  .actions button {
+    min-height: 36px; padding: 6px 10px; background: #1b304a; border: 1px solid #a6cbe745;
+    border-radius: 8px;
+  }
+  .actions button:hover { background: #284764; }
+  #status { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: #2a4866; color: #eff8ff; font-size: 12px; line-height: 1.45; }
+  #status:empty { margin: 0; padding: 0; }
+  #manual { margin-top: 8px; }
+  #palette { border-top: 1px solid #b2deff29; margin-top: 12px; }
+  #palette summary { cursor: pointer; color: #d6e6f7; padding: 12px 0 1px; }
+  #palette summary:focus-visible { outline: 2px solid #a6e3fd; outline-offset: 3px; }
+  .colors { margin: 6px 0 0; }
+  .color-row {
+    display: flex; justify-content: space-between; align-items: center;
+    min-height: 45px; gap: 8px; margin: 0; font-size: 13px;
+  }
+  .color-row input {
+    width: 48px; height: 40px; padding: 5px; border-radius: 8px; cursor: pointer;
+    touch-action: manipulation; flex-shrink: 0;
+  }
+  .color-row input::-webkit-color-swatch-wrapper { padding: 0; }
+  .color-row input::-webkit-color-swatch { border: 1px solid #fff3; border-radius: 4px; }
+  .color-row input::-moz-color-swatch { border: 1px solid #fff3; border-radius: 4px; }
+  #presets { display: grid; grid-template-columns: 1fr 1fr; margin-top: 8px; }
+  #presets button { min-height: 40px; padding-inline: 4px; font-size: 13px; }
+  #presets button[aria-pressed="true"] { border-color: #a6e3fd; background: #29465e; }
+  #reset-palette { grid-column: 1 / -1; }
+  .color-short { display: none; }
+  @media (max-width: 600px) {
+    #controls #panel { width: min(246px, calc(100vw - 32px)); padding: 12px; }
+    #controls #panel:has(#palette[open]) { width: min(358px, calc(100vw - 30px - env(safe-area-inset-right))); }
+    #controls #panel:has(#palette[open]) > :not(#palette) { display: none; }
+    #controls #palette[open] { border-top: 0; margin-top: 0; }
+    #controls #palette[open] summary { padding-top: 2px; }
+  }
+  #creator .colors {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px;
+  }
+  #creator .color-row { flex-direction: column; justify-content: center; gap: 3px; font-size: 11px; white-space: nowrap; }
+  #creator .color-row input { width: min(44px, 100%); height: 44px; }
+  #creator .color-full { display: none; }
+  #creator .color-short { display: inline; }
+  #creator #presets { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  #creator #presets button { padding-inline: 1px; white-space: nowrap; font-size: 12px; }
+  @media (max-width: 600px) {
+    .colors { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 3px; }
+    .color-row { flex-direction: column; justify-content: center; gap: 2px; font-size: 11px; white-space: nowrap; }
+    .color-row input { width: min(44px, 100%); height: 44px; }
+    .color-full { display: none; }
+    .color-short { display: inline; }
+    #presets { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+    #presets button { padding-inline: 1px; white-space: nowrap; font-size: 12px; }
+  }
+  @media (orientation: landscape) and (max-height: 480px) {
+    #creator { width: min(620px, calc(100vw - 30px - env(safe-area-inset-left) - env(safe-area-inset-right))); padding: 18px; }
+    #creator #panel { display: grid; grid-template-columns: minmax(0, .84fr) minmax(0, 1.16fr); column-gap: 16px; }
+    #creator #palette { grid-column: 2; grid-row: 1 / span 2; border: 0; margin: 0; padding: 0; }
+    #creator .main-actions { grid-column: 1; align-self: end; }
+    #creator #status, #creator #manual { grid-column: 1 / -1; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, #greeting.show #recipient { transition: none !important; } }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-hidden="true"></canvas>
+<main id="greeting" lang="en" aria-hidden="true">
+  <h1>Merry Christmas</h1>
+  <p id="recipient">for <bdi id="recipient-name"></bdi></p>
+</main>
+<dialog id="creator" aria-labelledby="creator-title">
+  <h2 id="creator-title" tabindex="-1" autofocus>定制你的圣诞祝福</h2>
+</dialog>
+<aside id="controls" aria-label="祝福设置" hidden>
+  <button id="toggle" type="button" aria-label="祝福设置" aria-expanded="false" aria-controls="panel" title="祝福设置">✧</button>
+  <div id="panel" hidden>
+    <div id="message-controls">
+      <label for="name">祝福对象</label>
+      <input id="name" type="text" placeholder="留空只显示节日祝福" autocomplete="off">
+    </div>
+    <details id="palette">
+      <summary>画面配色</summary>
+      <div class="colors">
+        <label class="color-row"><span class="color-full">树身与光轨</span><span class="color-short">树身</span><input id="tree" type="color" aria-label="树身与光轨"></label>
+        <label class="color-row"><span class="color-full">极光主色</span><span class="color-short">主极光</span><input id="aurora1" type="color" aria-label="极光主色"></label>
+        <label class="color-row"><span class="color-full">极光辅色</span><span class="color-short">辅极光</span><input id="aurora2" type="color" aria-label="极光辅色"></label>
+        <label class="color-row"><span class="color-full">树顶星与彩球</span><span class="color-short">星与彩球</span><input id="accent" type="color" aria-label="树顶星与彩球"></label>
+        <label class="color-row"><span class="color-full">祝福语柔光</span><span class="color-short">祝福语</span><input id="greeting-color" type="color" aria-label="祝福语柔光"></label>
+      </div>
+      <div id="presets" class="actions" role="group" aria-label="配色预设">
+        <button type="button" data-preset="ice" aria-pressed="true">极光冰蓝</button>
+        <button type="button" data-preset="gold" aria-pressed="false">暖金圣诞</button>
+        <button type="button" data-preset="rose" aria-pressed="false">梦幻粉紫</button>
+        <button type="button" data-preset="jade" aria-pressed="false">极光翠绿</button>
+        <button id="reset-palette" type="button">恢复默认</button>
+      </div>
+    </details>
+    <div class="actions main-actions">
+      <button id="start" type="button" hidden>点亮圣诞树</button>
+      <button id="copy" type="button">分享专属链接</button>
+      <button id="replay" type="button">重播动画</button>
+      <button id="customize" type="button">重新定制</button>
+    </div>
+    <p id="status" role="status"></p>
+    <input id="manual" aria-label="专属链接" type="url" readonly hidden>
+  </div>
+</aside>
+<noscript>请启用 JavaScript 观看圣诞动画。</noscript>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const canvas = $('scene');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const greeting = $('greeting');
+  const nameInput = $('name');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const TAU = Math.PI * 2;
+  const duration = 8;
+  const steps = 720;
+  const clamp = (n, min = 0, max = 1) => Math.min(max, Math.max(min, n));
+  const smooth = n => n * n * (3 - 2 * n);
+  const mix = (a, b, t) => a + (b - a) * t;
+  const themes = {
+    ice:  { tree: '#8bcaff', aurora1: '#40dfae', aurora2: '#bf58ce', accent: '#83cbff', glow: '#a1d9ff' },
+    gold: { tree: '#ffc063', aurora1: '#da8438', aurora2: '#d64c71', accent: '#ff994a', glow: '#ffd493' },
+    rose: { tree: '#df94f8', aurora1: '#e664b7', aurora2: '#7659eb', accent: '#ffc1db', glow: '#f4b4ff' },
+    jade: { tree: '#68edc5', aurora1: '#38db97', aurora2: '#368be2', accent: '#bce66d', glow: '#a3f9da' }
+  };
+  const fields = Object.keys(themes.ice);
+  const query = new URL(location.href).searchParams;
+  // 只有显式 play=1 的链接直接开播。其余链接使用查询参数预填定制卡片。
+  let playing = query.get('play') === '1';
+  const colors = { ...themes.ice };
+  // 每个查询参数单独校验，允许省略 #，方便直接编辑分享地址。
+  for (const key of fields) {
+    const raw = query.get(key);
+    if (raw && /^#?[0-9a-f]{6}$/i.test(raw)) colors[key] = '#' + raw.replace(/^#/, '').toLowerCase();
+  }
+  const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const blend = (from, to, amount) => from.map((channel, i) => Math.round(mix(channel, to[i], amount)));
+  const white = [255, 255, 255];
+  const rgba = (channels, alpha = 1) => 'rgba(' + channels.join(',') + ',' + alpha + ')';
+  // 抬高暗色的光感，并保留色相。核心再朝白色过渡，形成冷暖皆清透的发光层次。
+  function luminous(hex) {
+    const raw = rgb(hex);
+    return blend(raw, white, clamp((155 - Math.max(...raw)) / 255, 0, .61));
+  }
+  let paletteDirty = true;
+  let treeLight, starLight;
+
+  function randomSource(seed) {
+    return () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+  }
+  const random = randomSource(1225);
+  const create = (count, producer) => Array.from({ length: count }, producer);
+  const layer = () => document.createElement('canvas');
+  const landscape = layer();
+  const land = landscape.getContext('2d');
+  const aurora = layer();
+  const skyLight = aurora.getContext('2d');
+  let w, h, dpr, cx, base, treeHeight, radius, horizon, portrait;
+  let time = 0, age = 0, previous, frameId = 0, auroraAt = -Infinity;
+  let track = [], needles = [], rings = [], bulbs = [], trails = [];
+
+  function glowSprite(core, halo, art = layer()) {
+    if (art.width !== 64) art.width = 64;
+    if (art.height !== 64) art.height = 64;
+    const g = art.getContext('2d');
+    const glow = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    glow.addColorStop(0, core);
+    glow.addColorStop(.17, halo);
+    glow.addColorStop(.47, halo.replace(/,[^,]+\)$/, ',.12)'));
+    glow.addColorStop(1, 'transparent');
+    g.clearRect(0, 0, 64, 64);
+    g.fillStyle = glow;
+    g.fillRect(0, 0, 64, 64);
+    return art;
+  }
+  const silver = glowSprite('rgba(252,255,255,1)', 'rgba(131,203,255,.68)');
+  const colorSprites = [
+    glowSprite('rgba(255,244,198,1)', 'rgba(255,179,72,.77)'),
+    glowSprite('rgba(255,222,241,1)', 'rgba(255,130,192,.74)'),
+    glowSprite('rgba(220,251,255,1)', 'rgba(111,225,255,.78)'),
+    glowSprite('rgba(255,220,183,1)', 'rgba(255,129,83,.73)')
+  ];
+  const treeSprite = layer();
+  const starSprite = layer();
+  const ornamentSprites = create(4, layer);
+  function stamp(g, sprite, x, y, size, alpha) {
+    g.globalAlpha = clamp(alpha);
+    g.drawImage(sprite, x - size / 2, y - size / 2, size, size);
+  }
+
+  const stars = create(660, () => [random(), random(), random(), random()]);
+  const snow = create(150, () => [random(), random(), random(), random(), random()]);
+
+  // 3D 投影：相机略微俯视，深度同时影响投影大小和亮度。
+  function project(r, angle, u) {
+    const z = Math.sin(angle) * r;
+    const perspective = 1 / (1 - z / (radius * 6));
+    return {
+      x: cx + Math.cos(angle) * r * perspective,
+      y: base + (-u * treeHeight + z * .164) * perspective,
+      depth: z / radius
+    };
+  }
+  // 圆锥螺旋：高度 u 从 0 到 1，半径收拢，星最终停在轴心。
+  const spiralAngle = u => Math.PI / 2 + TAU * (6.75 * u + .55 * u * u);
+  const cone = u => Math.pow(1 - u, .87);
+  const spiral = u => project(cone(u) * radius, spiralAngle(u), u);
+
+  function buildTree() {
+    const rng = randomSource(241220);
+    track = create(steps + 1, (_, i) => spiral(i / steps));
+    // 固定种子生成树体。按高度排序，生长时只遍历已扫过的层。
+    const particleCount = Math.round(clamp(treeHeight * 12.8, 2300, portrait ? 4800 : 7200));
+    needles = create(particleCount, () => {
+      const u = Math.pow(rng(), 1.28) * .977;
+      const layer = .77 + .23 * Math.pow(1 - (u * 13 % 1), .63);
+      const angle = rng() < .57 ? spiralAngle(u) + (rng() - .5) * 3.4 : rng() * TAU;
+      const r = radius * cone(u) * layer * (.22 + .79 * Math.pow(rng(), .36));
+      return { ...project(r, angle, u), u, phase: rng() * TAU, size: rng(), twinkle: rng() };
+    }).sort((a, b) => a.u - b.u);
+    rings = create(920, (_, i) => {
+      const band = i % 4;
+      const a = rng() * TAU;
+      const r = radius * (1.01 + band * .275 + (rng() - .5) * .045);
+      return { x: cx + Math.cos(a) * r, y: base + radius * .115 + Math.sin(a) * r * .131,
+        band, a, strength: rng(), size: rng() };
+    });
+    bulbs = create(27, (_, i) => {
+      const u = .05 + i / 27 * .85 + rng() * .023;
+      const a = .22 + rng() * 2.72;
+      return { ...project(radius * cone(u) * (.66 + .23 * rng()), a + i * Math.PI, u),
+        color: i % 4, size: rng(), phase: rng() * TAU };
+    });
+    // 挥洒粒子按轨迹弧段预分配，回放和缩放时无需清理临时发射器。
+    trails = create(1450, (_, i) => ({
+      u: i / 1450, angle: rng() * TAU, speed: .2 + rng() * .8,
+      life: .45 + rng() * .85, size: .4 + rng() * 1.05
+    }));
+  }
+
+  function linear(g, x0, y0, x1, y1, stops) {
+    const result = g.createLinearGradient(x0, y0, x1, y1);
+    for (const [offset, color] of stops) result.addColorStop(offset, color);
+    return result;
+  }
+  function haze(g, x, y, rx, ry, color, alpha) {
+    g.save();
+    g.translate(x, y);
+    g.scale(rx, ry);
+    const fill = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    fill.addColorStop(0, 'rgba(' + color + ',' + alpha + ')');
+    fill.addColorStop(1, 'transparent');
+    g.fillStyle = fill;
+    g.fillRect(-1, -1, 2, 2);
+    g.restore();
+  }
+  function polygon(g, points, fill) {
+    g.fillStyle = fill;
+    g.beginPath();
+    for (const [x, y] of points) g.lineTo(x, y);
+    g.closePath();
+    g.fill();
+  }
+
+  function paintLandscape() {
+    const rng = randomSource(8195);
+    land.fillStyle = linear(land, 0, 0, 0, h, [
+      [0, '#070a1b'], [.39, '#0a1027'], [.66, '#192b43'], [.72, '#111e34'], [1, '#080d22']
+    ]);
+    land.fillRect(0, 0, w, h);
+    haze(land, w * .5, horizon * .77, w * .56, h * .32, '43,74,122', .25);
+    haze(land, w * .73, h * .13, w * .51, h * .32, '66,30,106', .25);
+    for (const [x, y, a, s] of stars) {
+      const sx = x * w, sy = y * horizon;
+      land.fillStyle = '#ccdefb';
+      land.globalAlpha = .095 + a * a * .56;
+      const size = .45 + s ** 4 * 1.16;
+      land.fillRect(sx, sy, size, size);
+      if (s > .985) stamp(land, silver, sx, sy, 6 + a * 7, .39);
+    }
+    land.globalAlpha = 1;
+    // 远山分两层，雪面沿棱线分成明暗两侧。
+    for (let row = 0; row < 2; row++) {
+      const points = [];
+      const count = portrait ? 34 : 68;
+      const foot = horizon + (row ? 2 : -7);
+      const reach = Math.min(h * .096, w * .138);
+      for (let i = 0; i <= count; i++) {
+        const x = i / count;
+        const profile = .23 + .77 * Math.abs(2 * x - 1) ** .68;
+        const ridges = .33 + .25 * Math.sin(x * 19 + row) ** 2 + .43 * rng() ** 2;
+        points.push([x * w, foot - reach * profile * ridges * (row ? .65 : 1)]);
+      }
+      polygon(land, [...points, [w, foot], [0, foot]], row ? '#0c192d' : '#13233b');
+      for (let i = 1; i < count; i++) {
+        const [x, y] = points[i];
+        if (y >= points[i - 1][1] || y >= points[i + 1][1]) continue;
+        const size = foot - y;
+        polygon(land, [[x, y], [points[i - 1][0], points[i - 1][1]], [x + w / count * .45, y + size * .61],
+          [x + w / count * .15, y + size * .26]], row ? '#172841' : '#22354d');
+        polygon(land, [[x, y], points[i + 1], [x + w / count * .56, foot - size * .2]], '#102037');
+      }
+    }
+    land.fillStyle = linear(land, 0, horizon, 0, h, [
+      [0, '#172940'], [.07, '#111e34'], [.48, '#0c162b'], [1, '#080c1c']
+    ]);
+    land.fillRect(0, horizon, w, h - horizon);
+    haze(land, cx, base + (h - base) * .18, w * .58, h * .23, '34,72,126', .37);
+    for (let i = 0; i < 275; i++) {
+      const z = rng() ** 1.9;
+      const y = horizon + z * (h - horizon);
+      const x = rng() * w;
+      const width = (5 + z * 125) * rng();
+      land.fillStyle = rng() > .29 ? '#7bb8ed' : '#9b83cf';
+      land.globalAlpha = (.015 + rng() * .057) * (1 - z * .55);
+      land.fillRect(x, y, width, .35 + z * .75);
+    }
+    land.globalAlpha = 1;
+    const code = [
+      'const TAU = Math.PI * 2;', '',
+      'function polarLight(t) {',
+      '  const phase = t * TAU;',
+      '  return Math.sin(phase);',
+      '}', '',
+      'function trace(u, phase) {',
+      '  const r = Math.pow(1 - u, .87);',
+      '  return {',
+      '    x: r * Math.cos(phase),',
+      '    y: u,',
+      '    z: r * Math.sin(phase)',
+      '  };',
+      '}', '',
+      'for (const mote of stardust) {',
+      '  mote.opacity *= .96;',
+      '  draw(mote);',
+      '}'
+    ];
+    land.font = (portrait ? 6 : clamp(w / 117, 8, 12)) + 'px monospace';
+    land.fillStyle = '#a9c4e7';
+    const lineHeight = portrait ? 8 : clamp(w / 92, 10, 16);
+    for (let i = 0; i < code.length; i++) {
+      land.globalAlpha = (.07 + .052 * Math.sin(i * .61) ** 2) * (portrait ? .58 : 1);
+      land.fillText(code[i], w * (portrait ? .025 : .046), h * .275 + lineHeight * i);
+    }
+    land.globalAlpha = 1;
+  }
+
+  function raySprite(color, art = layer()) {
+    if (art.width !== 9) art.width = 9;
+    if (art.height !== 128) art.height = 128;
+    const g = art.getContext('2d');
+    g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, 9, 128);
+    g.fillStyle = linear(g, 0, 0, 0, 128, [
+      [0, 'transparent'], [.36, 'rgba(' + color + ',.11)'],
+      [.65, 'rgba(' + color + ',.30)'], [.86, 'rgba(' + color + ',.78)'],
+      [.91, 'rgba(' + color + ',.53)'], [1, 'transparent']
+    ]);
+    g.fillRect(0, 0, 9, 128);
+    g.globalCompositeOperation = 'destination-in';
+    g.fillStyle = linear(g, 0, 0, 9, 0, [[0, 'transparent'], [.5, '#fff'], [1, 'transparent']]);
+    g.fillRect(0, 0, 9, 128);
+    return art;
+  }
+  const ribbons = [
+    { group: 'aurora2', ray: '74,121,247', reflection: '67,115,240', shade: .28, y: .232, slope: .069, phase: 3.5, power: .28, center: .76 },
+    { group: 'aurora2', ray: '191,88,206', reflection: '185,81,205', shade: 0, y: .141, slope: .082, phase: .8, power: .46, center: .83 },
+    { group: 'aurora1', ray: '64,223,174', reflection: '54,212,177', shade: 0, y: .225, slope: .115, phase: 2.36, power: .52, center: .76 },
+    { group: 'aurora2', ray: '98,80,226', reflection: '116,85,238', shade: .19, y: .217, slope: -.095, phase: 4.3, power: .32, center: .20 },
+    { group: 'aurora1', ray: '66,222,195', reflection: '65,216,205', shade: .13, y: .155, slope: -.105, phase: 1.95, power: .43, center: .07 }
+  ].map(ribbon => ({ ...ribbon, sprite: layer() }));
+
+  function refreshPalette() {
+    const treeBase = luminous(colors.tree);
+    const treeTint = (amount, alpha) => rgba(blend(treeBase, white, amount), alpha);
+    treeLight = {
+      sprite: glowSprite(treeTint(.87, 1), treeTint(.06, .68), treeSprite),
+      trailHalo: treeTint(0, .095), trailBody: treeTint(.13, .25), trailTip: treeTint(.84, .90),
+      bands: [treeTint(.17, .36), treeTint(.43, .56), treeTint(.78, .82)],
+      dust: [treeTint(.05), treeTint(.31), treeTint(.78)],
+      ring: treeTint(.39), spray: treeTint(.58), reflection: treeBase.join(',')
+    };
+    if (colors.tree === themes.ice.tree) {
+      treeLight = {
+        sprite: silver, trailHalo: '#499eff10', trailBody: '#86c9ff32', trailTip: '#ecfbffe6',
+        bands: ['#9ecbf35b', '#b2dfff89', '#d8f3ffcc'],
+        dust: ['#8baae4', '#a0cfff', '#e4f5ff'], ring: '#acd9ff', spray: '#c4ebff', reflection: '154,212,255'
+      };
+    }
+
+    const accent = luminous(colors.accent);
+    const starTint = (amount, alpha) => rgba(blend(accent, white, amount), alpha);
+    const ornamentTints = [[255, 175, 78], [255, 147, 203], [130, 229, 255], [255, 123, 76]];
+    starLight = {
+      sprite: glowSprite(starTint(.92), starTint(0, .78), starSprite),
+      ray: [starTint(.95), starTint(.38, .85), starTint(0, 0)],
+      facets: [starTint(.59), starTint(.20), starTint(.91)],
+      ornaments: ornamentSprites.map((sprite, i) => {
+        const tint = blend(accent, ornamentTints[i], .28);
+        return glowSprite(rgba(blend(tint, white, .72)), rgba(tint, .78), sprite);
+      })
+    };
+    if (colors.accent === themes.ice.accent) {
+      starLight = {
+        sprite: silver, ray: ['#f8fdff', '#b8e4ffd9', '#a0d0ff00'],
+        facets: ['#b8dcf8', '#99c6ee', '#f6fcff'], ornaments: colorSprites
+      };
+    }
+
+    for (const ribbon of ribbons) {
+      if (ribbon.current === colors[ribbon.group]) continue;
+      ribbon.current = colors[ribbon.group];
+      const original = colors[ribbon.group] === themes.ice[ribbon.group];
+      const baseColor = luminous(colors[ribbon.group]);
+      const shade = blend(baseColor, rgb('#8498f0'), ribbon.shade).join(',');
+      raySprite(original ? ribbon.ray : shade, ribbon.sprite);
+      ribbon.rgb = original ? ribbon.reflection : shade;
+      auroraAt = -Infinity;
+    }
+    const text = luminous(colors.glow);
+    const classicGlow = colors.glow === themes.ice.glow;
+    greeting.style.setProperty('--greeting-ink', classicGlow ? '#eff7ff' : rgba(blend(text, white, .69)));
+    greeting.style.setProperty('--greeting-glow', classicGlow ? '#a1d9ff93' : rgba(text, .70));
+    greeting.style.setProperty('--greeting-halo', classicGlow ? '#699debbb' : rgba(text, .65));
+    paletteDirty = false;
+  }
+
+  // 极光绘在半分辨率缓存中。叠加渐变光柱生成幕褶，冰面沿相同曲线绘制压扁的倒影。
+  function paintAurora(t) {
+    const aw = aurora.width, ah = aurora.height;
+    skyLight.clearRect(0, 0, aw, ah);
+    skyLight.globalCompositeOperation = 'lighter';
+    for (const { sprite, rgb, y, slope, phase, power, center } of ribbons) {
+      const count = Math.ceil(aw / 2.5);
+      const width = aw / count;
+      const breath = .8 + .2 * Math.sin(phase + t * .32);
+      for (let i = -3; i < count + 3; i++) {
+        const u = i / count;
+        const x = u * aw;
+        const wave = u * 8 + phase + t * .23;
+        const edge = ah * (y + slope * (u - .5) + .037 * Math.sin(wave) +
+          .022 * Math.sin(u * 17 + phase - t * .18) + .01 * Math.sin(u * 29 + t * .2));
+        const envelope = Math.exp(-((u - center) ** 2) / .145);
+        const fold = .65 + .24 * Math.sin(u * 77 + t * .55 + phase) ** 2 +
+          .11 * Math.sin(u * 290 - t * .7) ** 2;
+        const len = ah * (.085 + .074 * Math.sin(wave * .55 + phase) ** 2);
+        stampRibbon(sprite, x, edge, len, width, power * envelope * fold * breath);
+        if (i % 9 === 0) {
+          const reflectedY = ah * (horizon / h + .025) + (ah * .35 - edge) * .70;
+          haze(skyLight, x, reflectedY, width * 17, Math.max(2, ah * .018), rgb, power * envelope * .14);
+        }
+      }
+    }
+    skyLight.globalCompositeOperation = 'source-over';
+    skyLight.globalAlpha = 1;
+  }
+  function stampRibbon(sprite, x, edge, length, width, intensity) {
+    skyLight.globalAlpha = intensity * .38;
+    skyLight.drawImage(sprite, x - width * 6, edge - length * .86, width * 12, length * 1.06);
+    skyLight.globalAlpha = intensity * .62;
+    skyLight.drawImage(sprite, x - width * 1.5, edge - length * .93, width * 3, length * 1.08);
+    skyLight.globalAlpha = 1;
+  }
+
+  function resize() {
+    w = Math.max(1, canvas.clientWidth);
+    h = Math.max(1, canvas.clientHeight);
+    // 使用动态视口高和有限的 DPR，横竖屏使用同一套投影比例。
+    dpr = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(8500000 / (w * h)));
+    canvas.width = Math.max(1, Math.round(w * dpr));
+    canvas.height = Math.max(1, Math.round(h * dpr));
+    ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
+    portrait = w < h * .82;
+    cx = w * .5;
+    treeHeight = Math.min(h * (portrait ? .43 : .575), w * 1.17);
+    radius = treeHeight * .516;
+    base = h * (portrait ? .706 : h < 480 ? .719 : .755);
+    horizon = h * (portrait ? .64 : .67);
+    greeting.style.setProperty('--greeting-y', (base + Math.min(h * .05, radius * .35) + h * .025) + 'px');
+    greeting.style.setProperty('--scene-height', h + 'px');
+    landscape.width = Math.max(1, Math.round(w * Math.min(dpr, 1.35)));
+    landscape.height = Math.max(1, Math.round(h * Math.min(dpr, 1.35)));
+    land.setTransform(landscape.width / w, 0, 0, landscape.height / h, 0, 0);
+    aurora.width = Math.max(1, Math.min(960, Math.round(w * .55)));
+    aurora.height = Math.max(1, Math.min(630, Math.round(h * .55)));
+    buildTree();
+    paintLandscape();
+    auroraAt = -Infinity;
+    render();
+  }
+
+  function trace(from, to) {
+    ctx.beginPath();
+    ctx.moveTo(track[from].x, track[from].y);
+    for (let i = from + 1; i <= to; i++) ctx.lineTo(track[i].x, track[i].y);
+  }
+
+  function drawSpiral(progress) {
+    const end = Math.floor(progress * steps);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    trace(0, end);
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = treeLight.trailHalo;
+    ctx.stroke();
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = treeLight.trailBody;
+    ctx.stroke();
+    const { bands } = treeLight;
+    for (let index = 0; index < end; index += 6) {
+      const stop = Math.min(end, index + 6);
+      const depth = track[Math.floor((index + stop) * .5)].depth;
+      trace(index, stop);
+      ctx.lineWidth = 1.07 + depth * .41;
+      ctx.strokeStyle = bands[depth > .17 ? 2 : depth > -.22 ? 1 : 0];
+      ctx.stroke();
+    }
+    if (progress < 1) {
+      trace(Math.max(0, end - 17), end);
+      ctx.lineWidth = 1.55;
+      ctx.strokeStyle = treeLight.trailTip;
+      ctx.stroke();
+    }
+  }
+
+  function groundLights(progress) {
+    ctx.fillStyle = treeLight.ring;
+    for (const p of rings) {
+      const reveal = smooth(clamp(progress * 4.8 - p.band * .53));
+      const wave = .2 + .8 * (Math.sin(p.a * 2 + p.band - time * .9) * .5 + .5) ** 4;
+      ctx.globalAlpha = reveal * wave * (.034 + p.strength * .46);
+      ctx.fillRect(p.x, p.y, .43 + p.size * .9, .42 + p.size * .48);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function treeDust(progress) {
+    for (const p of needles) {
+      if (p.u > progress) break;
+      const settle = clamp((progress - p.u) * 21 + (progress === 1 ? .75 : 0));
+      const shimmer = .67 + .33 * Math.sin(time * (1 + p.twinkle * 2.1) + p.phase);
+      const depth = .64 + p.depth * .24;
+      const size = (.45 + p.size ** 2 * 1.32) * clamp(treeHeight / 465, .72, 1.5);
+      const alpha = depth * settle * (.29 + .71 * shimmer);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = treeLight.dust[p.size > .73 ? 2 : p.phase > Math.PI ? 1 : 0];
+      ctx.fillRect(p.x, p.y, size, size);
+      if (p.twinkle > .989) stamp(ctx, treeLight.sprite, p.x, p.y, 3 + p.size * 9, alpha * .72);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function spray(progress) {
+    const end = Math.min(trails.length - 1, Math.floor(progress * trails.length));
+    const start = Math.max(0, end - 340);
+    ctx.fillStyle = treeLight.spray;
+    for (let i = start; i <= end; i++) {
+      const p = trails[i];
+      if (p.u > progress) break;
+      const elapsed = age - p.u * duration;
+      if (elapsed >= p.life) continue;
+      const fraction = clamp(elapsed / p.life);
+      const origin = track[Math.round(p.u * steps)];
+      const distance = radius * (.032 + fraction * .31) * p.speed;
+      ctx.globalAlpha = (1 - fraction) ** 2 * p.speed;
+      ctx.fillRect(origin.x + Math.cos(p.angle) * distance,
+        origin.y + Math.sin(p.angle) * distance * .65 + fraction ** 2 * 8, p.size, p.size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function ornaments(after) {
+    if (after <= 0) return;
+    for (const p of bulbs) {
+      const alpha = smooth(clamp((after - p.size * .86) / .85)) * (.82 + .18 * Math.sin(time * 1.8 + p.phase));
+      const size = (10 + p.size * 12) * clamp(treeHeight / 440, .7, 1.6);
+      stamp(ctx, starLight.ornaments[p.color], p.x, p.y, size, alpha * (p.depth > 0 ? 1 : .72));
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function star(x, y, after) {
+    const opening = smooth(clamp(after / .56));
+    const burst = after > 0 ? 1.3 * Math.exp(-after * 1.8) * clamp(after * 9) : 0;
+    const core = clamp(treeHeight * .028, 7, 22) * (1 + opening * .32 + burst * .25);
+    const { ray, facets } = starLight;
+    stamp(ctx, starLight.sprite, x, y, core * (4.5 + 3 * opening + burst * 3), .86);
+    ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.translate(x, y);
+    for (let n = 0; n < 8; n++) {
+      ctx.rotate(TAU / 8);
+      const reach = core * (1.45 + opening * (n % 2 ? 2.1 : .48) + burst * 1.4)
+        * (n % 4 === 1 ? 1.17 : 1);
+      const light = linear(ctx, 0, 0, reach, 0, [[0, ray[0]], [.22, ray[1]], [1, ray[2]]]);
+      polygon(ctx, [[0, -core * .13], [reach, 0], [0, core * .13]], light);
+    }
+    const points = create(10, (_, i) => {
+      const angle = i * Math.PI / 5 - Math.PI / 2;
+      const r = core * (i % 2 ? .45 : 1);
+      return [Math.cos(angle) * r, Math.sin(angle) * r];
+    });
+    polygon(ctx, points, facets[0]);
+    for (let i = 0; i < 10; i++) {
+      polygon(ctx, [[0, 0], points[i], points[(i + 1) % 10]], facets[i % 2 ? 1 : 2]);
+    }
+    ctx.restore();
+  }
+
+  function drawSnow() {
+    const small = Math.min(w, h);
+    ctx.fillStyle = '#d8edff';
+    for (const [px, py, z, seed, pulse] of snow) {
+      const y = (((py * (h + 20) + time * (7 + z * 27)) % (h + 20)) - 10);
+      const x = (px * w + time * (3 + z * 8) + Math.sin(time * .54 + seed * TAU) * 13 + w) % w;
+      const size = (.48 + z ** 3 * 1.45) * clamp(small / 600, .75, 1.28);
+      const alpha = (.15 + .48 * z) * (.7 + .3 * Math.sin(time * 1.2 + pulse * TAU));
+      ctx.globalAlpha = alpha;
+      if (z > .94) stamp(ctx, silver, x, y, size * 5.6, alpha * .84);
+      else ctx.fillRect(x, y, size, size);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    if (paletteDirty) refreshPalette();
+    if (time - auroraAt >= .048) {
+      paintAurora(time);
+      auroraAt = time;
+    }
+    ctx.drawImage(landscape, 0, 0, w, h);
+    ctx.globalCompositeOperation = 'screen';
+    ctx.drawImage(aurora, 0, 0, w, h);
+    if (playing) drawTree();
+    drawSnow();
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  function drawTree() {
+    const progress = clamp(age / duration);
+    const after = age - duration;
+    groundLights(progress);
+    if (progress > 0) {
+      treeDust(progress);
+      drawSpiral(progress);
+      if (after < 1.3) spray(progress);
+      ornaments(after);
+    }
+    const lead = spiral(progress);
+    if (progress > .045) {
+      const reflectedX = cx + (lead.x - cx) * .88;
+      haze(ctx, reflectedX, base + radius * .19 + progress * radius * .19,
+        radius * .18, radius * .022, treeLight.reflection, .19 * (1 - progress * .55));
+    }
+    ctx.globalAlpha = 1;
+    star(lead.x, lead.y, after);
+  }
+
+  function setGreeting(visible) {
+    greeting.classList.toggle('show', visible);
+    greeting.setAttribute('aria-hidden', String(!visible));
+  }
+  function tick(stamp) {
+    frameId = 0;
+    const delta = previous === undefined ? 0 : (stamp - previous) / 1000;
+    previous = stamp;
+    time += delta;
+    if (playing) age += delta;
+    render();
+    if (playing && age >= duration + .52 && !greeting.classList.contains('show')) setGreeting(true);
+    if (!document.hidden && !reduceMotion.matches) frameId = requestAnimationFrame(tick);
+  }
+  function syncAnimation() {
+    cancelAnimationFrame(frameId);
+    frameId = 0;
+    previous = undefined;
+    if (reduceMotion.matches) {
+      age = playing ? duration + 3 : 0;
+      setGreeting(playing);
+      render();
+    } else if (!document.hidden) {
+      frameId = requestAnimationFrame(tick);
+    }
+  }
+  function replay() {
+    age = 0;
+    greeting.classList.add('reset');
+    setGreeting(false);
+    void greeting.offsetWidth;
+    greeting.classList.remove('reset');
+    syncAnimation();
+    if (!reduceMotion.matches) render();
+  }
+
+  const nameFromUrl = query.get('name');
+  const status = $('status');
+  const manual = $('manual');
+  const controls = $('controls');
+  const panel = $('panel');
+  const toggle = $('toggle');
+  const creator = $('creator');
+  const palette = $('palette');
+  const start = $('start');
+  const share = $('copy');
+  const replayButton = $('replay');
+  const customize = $('customize');
+  const presets = [...$('presets').querySelectorAll('[data-preset]')];
+  const pickers = Object.fromEntries(fields.map(key => [key, $(key === 'glow' ? 'greeting-color' : key)]));
+  let pinned = false;
+  let hovered = false;
+  let editVersion = 0;
+  function clearLinkStatus() {
+    status.textContent = '';
+    manual.hidden = true;
+    editVersion++;
+  }
+  function updateName() {
+    const name = nameInput.value.trim();
+    $('recipient-name').textContent = name;
+    $('recipient-name').title = name;
+    $('recipient').hidden = !name;
+    clearLinkStatus();
+  }
+  nameInput.value = nameFromUrl ?? DEFAULT_NAME;
+  nameInput.addEventListener('input', updateName);
+  updateName();
+
+  function syncPresetButtons() {
+    for (const button of presets) {
+      const theme = themes[button.dataset.preset];
+      button.setAttribute('aria-pressed', String(fields.every(key => colors[key] === theme[key])));
+    }
+  }
+  // 输入事件只更新状态。正常播放时由下一帧合并颜色变更，时间线继续向前。
+  function paletteChanged() {
+    paletteDirty = true;
+    clearLinkStatus();
+    syncPresetButtons();
+    if (reduceMotion.matches) render();
+  }
+  function applyPreset(theme) {
+    Object.assign(colors, theme);
+    for (const key of fields) pickers[key].value = colors[key];
+    paletteChanged();
+  }
+  for (const key of fields) {
+    pickers[key].value = colors[key];
+    pickers[key].addEventListener('input', () => {
+      colors[key] = pickers[key].value;
+      paletteChanged();
+    });
+  }
+  for (const button of presets) {
+    button.addEventListener('click', () => applyPreset(themes[button.dataset.preset]));
+  }
+  $('reset-palette').addEventListener('click', () => applyPreset(themes.ice));
+  palette.addEventListener('toggle', () => {
+    if (playing && palette.open && !panel.hidden) pinned = true;
+  });
+  syncPresetButtons();
+
+  function setPanel(open) {
+    if (!playing) return;
+    panel.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+  }
+  controls.addEventListener('pointerenter', event => {
+    if (event.pointerType !== 'mouse') return;
+    hovered = true;
+    setPanel(true);
+  });
+  controls.addEventListener('pointerleave', () => {
+    hovered = false;
+    if (!pinned && !panel.contains(document.activeElement)) setPanel(false);
+  });
+  controls.addEventListener('focusout', event => {
+    if (!pinned && !hovered && !controls.contains(event.relatedTarget)) setPanel(false);
+  });
+  toggle.addEventListener('click', () => {
+    pinned = !pinned;
+    setPanel(pinned);
+  });
+  document.addEventListener('pointerdown', event => {
+    if (!playing || controls.contains(event.target)) return;
+    pinned = false;
+    setPanel(false);
+  });
+  controls.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    pinned = false;
+    toggle.focus();
+    setPanel(false);
+  });
+
+  function openCreator() {
+    playing = false;
+    age = 0;
+    pinned = hovered = false;
+    clearLinkStatus();
+    setGreeting(false);
+    toggle.setAttribute('aria-expanded', 'false');
+    controls.hidden = true;
+    start.hidden = false;
+    replayButton.hidden = customize.hidden = true;
+    creator.append(panel);
+    panel.hidden = false;
+    palette.open = true;
+    creator.showModal();
+    creator.scrollTop = 0;
+    syncAnimation();
+    if (!reduceMotion.matches) render();
+  }
+  function showPlayer(fromCreator = false) {
+    playing = true;
+    if (fromCreator) {
+      creator.close();
+      creator.classList.remove('leaving');
+      panel.inert = false;
+      controls.append(panel);
+      clearLinkStatus();
+    }
+    palette.open = false;
+    setPanel(false);
+    start.hidden = true;
+    customize.hidden = false;
+    controls.hidden = false;
+    replayButton.hidden = reduceMotion.matches;
+    if (fromCreator) {
+      toggle.focus({ preventScroll: true });
+      replay();
+    }
+  }
+  start.addEventListener('click', () => {
+    if (creator.classList.contains('leaving')) return;
+    creator.classList.add('leaving');
+    panel.inert = true;
+    if (reduceMotion.matches) showPlayer(true);
+    else setTimeout(() => showPlayer(true), 235);
+  });
+  nameInput.addEventListener('keydown', event => {
+    if (creator.open && event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+      event.preventDefault();
+      start.click();
+    }
+  });
+  creator.addEventListener('cancel', event => event.preventDefault());
+  customize.addEventListener('click', openCreator);
+
+  function shareUrl() {
+    const url = new URL(location.href);
+    // URLSearchParams 负责转义中文、空格及符号，空名字也要保留。
+    url.searchParams.set('name', nameInput.value.trim());
+    for (const key of fields) url.searchParams.set(key, colors[key].slice(1));
+    url.searchParams.set('play', '1');
+    return url;
+  }
+  share.addEventListener('click', async () => {
+    const url = shareUrl();
+    const version = ++editVersion;
+    manual.hidden = true;
+    status.textContent = '';
+    if (url.protocol === 'file:') {
+      status.textContent = '当前是本地文件。把这个 HTML 上传到静态网页托管服务，再打开在线页面即可分享。';
+      status.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    // 先尝试系统分享。未支持或无法调用时逐级退回剪贴板和手动复制。
+    const data = { title: document.title, url: url.href };
+    try {
+      if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
+        await navigator.share(data);
+        return;
+      }
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+    }
+    if (version !== editVersion) return;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(url.href);
+      copied = true;
+    } catch {
+      if (version !== editVersion) return;
+      manual.hidden = false;
+      manual.value = url.href;
+      manual.focus({ preventScroll: true });
+      manual.select();
+      manual.setSelectionRange(0, manual.value.length);
+      try { copied = document.execCommand('copy'); } catch { /* 保留已选中的链接供手动复制。 */ }
+      if (copied) {
+        share.focus({ preventScroll: true });
+        manual.hidden = true;
+      }
+    }
+    if (version !== editVersion) return;
+    status.textContent = copied ? '链接已复制，对方打开即可播放。' : '请手动复制已选中的链接。';
+    (copied ? status : manual).scrollIntoView({ block: 'nearest' });
+  });
+  function syncMotionPreference() {
+    replayButton.hidden = !playing || reduceMotion.matches;
+    syncAnimation();
+  }
+  replayButton.addEventListener('click', () => {
+    pinned = false;
+    toggle.focus();
+    setPanel(false);
+    replay();
+  });
+
+  // 动态工具栏、横竖屏与窗口重排合并到同一帧处理。
+  let resizeFrame = 0;
+  function scheduleResize() {
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      const pixelRatio = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(8500000 / (w * h)));
+      if (w !== canvas.clientWidth || h !== canvas.clientHeight || dpr !== pixelRatio) resize();
+    });
+  }
+  addEventListener('resize', scheduleResize, { passive: true });
+  window.visualViewport?.addEventListener('resize', scheduleResize, { passive: true });
+  const canvasSize = new ResizeObserver(scheduleResize);
+  canvasSize.observe(canvas);
+  document.addEventListener('visibilitychange', syncAnimation);
+  reduceMotion.addEventListener('change', syncMotionPreference);
+  resize();
+  if (playing) showPlayer();
+  else openCreator();
+  syncMotionPreference();
+
+})();
+</script>
+</body>
+</html>
