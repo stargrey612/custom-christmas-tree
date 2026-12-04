@@ -36,6 +36,15 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: #080d20; color: var(--ink); font: 14px system-ui, sans-serif; overflow: hidden; touch-action: pan-x pan-y; }
   [hidden] { display: none !important; }
+  #scene { touch-action: none; }
+  #scene.interactive { cursor: grab; }
+  #scene.dragging { cursor: grabbing; }
+  #orbit-hint {
+    position: fixed; inset: auto 56px max(12px, env(safe-area-inset-bottom));
+    margin: 0; text-align: center; pointer-events: none; color: #e0efff;
+    font: 12px system-ui, sans-serif; opacity: 0; transition: opacity .6s;
+  }
+  #orbit-hint.visible { opacity: .65; }
   #scene { position: fixed; inset: 0; width: 100%; height: 100vh; height: 100dvh; display: block; }
   #greeting {
     --title-size: clamp(26px, min(9.4vw, 9.25vh), 105px);
@@ -193,6 +202,7 @@
 </head>
 <body>
 <canvas id="scene" aria-hidden="true"></canvas>
+<p id="orbit-hint" aria-hidden="true">拖动可 360° 旋转 · 滚轮或双指缩放</p>
 <main id="greeting" lang="en" aria-hidden="true">
   <h1>Merry Christmas</h1>
   <p id="recipient">for <bdi id="recipient-name"></bdi></p>
@@ -237,6 +247,7 @@
     <div class="actions main-actions">
       <button id="start" type="button" hidden>点亮圣诞树</button>
       <button id="copy" type="button">分享专属链接</button>
+      <button id="reset-view" type="button" hidden>复位视角</button>
       <button id="replay" type="button">重播动画</button>
       <button id="customize" type="button">重新定制</button>
     </div>
@@ -340,20 +351,146 @@
   const stars = create(660, () => [random(), random(), random(), random()]);
   const snow = create(150, () => [random(), random(), random(), random(), random()]);
 
-  // 3D 投影：相机略微俯视，深度同时影响投影大小和亮度。
-  function project(r, angle, u) {
-    const z = Math.sin(angle) * r;
-    const perspective = 1 / (1 - z / (radius * 6));
-    return {
-      x: cx + Math.cos(angle) * r * perspective,
-      y: base + (-u * treeHeight + z * .164) * perspective,
-      depth: z / radius
-    };
+  const homePitch = -.164;
+  const view = { yaw: 0, pitch: homePitch, zoom: 1, targetZoom: 1,
+    vx: 0, vy: 0, idle: 0, cruise: 0, reset: false };
+  const pointers = new Map();
+  const lead = {}, mote = {};
+  let syaw, cyaw, spitch, cpitch, camera, scale, hintTimer, hintShown = false;
+  const hint = $('orbit-hint');
+  const resetViewButton = $('reset-view');
+
+  function world(r, angle, u) {
+    return { x: Math.cos(angle) * r, y: (.5 - u) * treeHeight, z: Math.sin(angle) * r };
   }
+  // 以树身中点为原点，先绕 Y 轴旋转，再绕 X 轴俯仰。
+  // 相机距离决定投影倍率；Z 越近，粒子越大、越亮。
+  function project(x, y, z, out) {
+    const rx = x * cyaw + z * syaw;
+    const rz = z * cyaw - x * syaw;
+    const ry = y * cpitch - rz * spitch;
+    const depth = y * spitch + rz * cpitch;
+    const perspective = camera / (camera - depth);
+    out.sx = cx + rx * perspective * scale;
+    out.sy = base - treeHeight * .5 + ry * perspective * scale;
+    out.depth = clamp(depth / radius, -1.4, 1.4);
+    out.sizeScale = perspective * scale;
+  }
+  const projectPoint = p => project(p.x, p.y, p.z, p);
   // 圆锥螺旋：高度 u 从 0 到 1，半径收拢，星最终停在轴心。
   const spiralAngle = u => Math.PI / 2 + TAU * (6.75 * u + .55 * u * u);
   const cone = u => Math.pow(1 - u, .87);
-  const spiral = u => project(cone(u) * radius, spiralAngle(u), u);
+  const spiral = u => world(cone(u) * radius, spiralAngle(u), u);
+
+  function dismissHint() {
+    clearTimeout(hintTimer);
+    hint.classList.remove('visible');
+  }
+
+  function updateView(dt) {
+    dt = Math.min(dt, .05);
+    view.idle += dt;
+    const ease = 1 - Math.exp(-10 * dt);
+    if (view.reset) {
+      view.yaw *= 1 - ease;
+      view.pitch = mix(view.pitch, homePitch, ease);
+      if (Math.abs(view.yaw) + Math.abs(view.pitch - homePitch) < .002) {
+        view.yaw = 0;
+        view.pitch = homePitch;
+        view.reset = false;
+      }
+    } else if (!pointers.size) {
+      // 指数阻尼按时间计算，刷新率变化时保持相同的减速手感。
+      const decay = Math.exp(-5 * dt);
+      view.cruise = mix(view.cruise, view.idle > 2.5 ? .105 : 0, ease * .3);
+      view.yaw += view.vx * (1 - decay) / 5 + view.cruise * dt;
+      view.pitch += view.vy * (1 - decay) / 5;
+      view.vx *= decay;
+      view.vy *= decay;
+    }
+    view.yaw = Math.atan2(Math.sin(view.yaw), Math.cos(view.yaw));
+    view.pitch = clamp(view.pitch, -Math.PI / 9, Math.PI / 4);
+    view.zoom = mix(view.zoom, view.targetZoom, ease);
+  }
+
+  function stopViewMotion() {
+    view.vx = view.vy = view.cruise = view.idle = 0;
+    view.reset = false;
+  }
+  function resetView() {
+    stopViewMotion();
+    dismissHint();
+    view.targetZoom = 1;
+    if (reduceMotion.matches) {
+      view.yaw = 0;
+      view.pitch = homePitch;
+      view.zoom = 1;
+      render();
+    } else view.reset = true;
+  }
+  resetViewButton.addEventListener('click', resetView);
+
+  // 监听范围仅限画布。指针捕获让手指移出画布后仍可结束手势。
+  function pinchDistance() {
+    const [a, b] = pointers.values();
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  canvas.addEventListener('pointerdown', event => {
+    if (!playing || event.button !== 0 || pointers.size >= 2) return;
+    stopViewMotion();
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, time: event.timeStamp });
+    canvas.setPointerCapture(event.pointerId);
+    canvas.classList.add('dragging');
+  });
+  canvas.addEventListener('pointermove', event => {
+    const p = pointers.get(event.pointerId);
+    if (!p || !playing) return;
+    const before = pointers.size === 2 ? pinchDistance() : 0;
+    const dx = event.clientX - p.x, dy = event.clientY - p.y;
+    const dt = Math.max(.012, (event.timeStamp - p.time) / 1000);
+    if (dx || dy) dismissHint();
+    p.x = event.clientX;
+    p.y = event.clientY;
+    p.time = event.timeStamp;
+    if (pointers.size === 2) {
+      if (before > 4) view.targetZoom = clamp(view.targetZoom * pinchDistance() / before, .76, 1.22);
+    } else {
+      const sensitivity = clamp(2.6 / treeHeight, .004, .014);
+      view.yaw += dx * sensitivity;
+      view.pitch = clamp(view.pitch - dy * sensitivity, -Math.PI / 9, Math.PI / 4);
+      view.vx = clamp(dx * sensitivity / dt, -4, 4);
+      view.vy = clamp(-dy * sensitivity / dt, -3, 3);
+    }
+    if (reduceMotion.matches) {
+      view.zoom = view.targetZoom;
+      render();
+    }
+  });
+  function endPointer(event) {
+    const p = pointers.get(event.pointerId);
+    if (!p) return;
+    pointers.delete(event.pointerId);
+    view.idle = 0;
+    if (pointers.size || event.type !== 'pointerup' || event.timeStamp - p.time > 95) view.vx = view.vy = 0;
+    if (!pointers.size) canvas.classList.remove('dragging');
+  }
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(type, endPointer);
+  }
+  canvas.addEventListener('dblclick', () => { if (playing) resetView(); });
+  canvas.addEventListener('wheel', event => {
+    if (!playing) return;
+    event.preventDefault();
+    dismissHint();
+    stopViewMotion();
+    const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? h : 1);
+    view.targetZoom = clamp(view.targetZoom * Math.exp(-clamp(pixels, -200, 200) * .0016), .76, 1.22);
+    if (reduceMotion.matches) {
+      view.zoom = view.targetZoom;
+      render();
+    }
+  }, { passive: false });
 
   function buildTree() {
     const rng = randomSource(241220);
@@ -365,19 +502,19 @@
       const layer = .77 + .23 * Math.pow(1 - (u * 13 % 1), .63);
       const angle = rng() < .57 ? spiralAngle(u) + (rng() - .5) * 3.4 : rng() * TAU;
       const r = radius * cone(u) * layer * (.22 + .79 * Math.pow(rng(), .36));
-      return { ...project(r, angle, u), u, phase: rng() * TAU, size: rng(), twinkle: rng() };
+      return { ...world(r, angle, u), u, phase: rng() * TAU, size: rng(), twinkle: rng() };
     }).sort((a, b) => a.u - b.u);
     rings = create(920, (_, i) => {
       const band = i % 4;
       const a = rng() * TAU;
       const r = radius * (1.01 + band * .275 + (rng() - .5) * .045);
-      return { x: cx + Math.cos(a) * r, y: base + radius * .115 + Math.sin(a) * r * .131,
+      return { ...world(r, a, -.058),
         band, a, strength: rng(), size: rng() };
     });
     bulbs = create(27, (_, i) => {
       const u = .05 + i / 27 * .85 + rng() * .023;
       const a = .22 + rng() * 2.72;
-      return { ...project(radius * cone(u) * (.66 + .23 * rng()), a + i * Math.PI, u),
+      return { ...world(radius * cone(u) * (.66 + .23 * rng()), a + i * Math.PI, u),
         color: i % 4, size: rng(), phase: rng() * TAU };
     });
     // 挥洒粒子按轨迹弧段预分配，回放和缩放时无需清理临时发射器。
@@ -640,12 +777,13 @@
 
   function trace(from, to) {
     ctx.beginPath();
-    ctx.moveTo(track[from].x, track[from].y);
-    for (let i = from + 1; i <= to; i++) ctx.lineTo(track[i].x, track[i].y);
+    ctx.moveTo(track[from].sx, track[from].sy);
+    for (let i = from + 1; i <= to; i++) ctx.lineTo(track[i].sx, track[i].sy);
   }
 
   function drawSpiral(progress) {
     const end = Math.floor(progress * steps);
+    for (let i = 0; i <= end; i++) projectPoint(track[i]);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     trace(0, end);
@@ -660,7 +798,7 @@
       const stop = Math.min(end, index + 6);
       const depth = track[Math.floor((index + stop) * .5)].depth;
       trace(index, stop);
-      ctx.lineWidth = 1.07 + depth * .41;
+      ctx.lineWidth = (1.07 + depth * .37) * track[index].sizeScale;
       ctx.strokeStyle = bands[depth > .17 ? 2 : depth > -.22 ? 1 : 0];
       ctx.stroke();
     }
@@ -677,8 +815,9 @@
     for (const p of rings) {
       const reveal = smooth(clamp(progress * 4.8 - p.band * .53));
       const wave = .2 + .8 * (Math.sin(p.a * 2 + p.band - time * .9) * .5 + .5) ** 4;
-      ctx.globalAlpha = reveal * wave * (.034 + p.strength * .46);
-      ctx.fillRect(p.x, p.y, .43 + p.size * .9, .42 + p.size * .48);
+      projectPoint(p);
+      ctx.globalAlpha = reveal * wave * (.034 + p.strength * .46) * (.76 + .17 * p.depth);
+      ctx.fillRect(p.sx, p.sy, (.43 + p.size * .9) * p.sizeScale, (.42 + p.size * .48) * p.sizeScale);
     }
     ctx.globalAlpha = 1;
   }
@@ -688,13 +827,14 @@
       if (p.u > progress) break;
       const settle = clamp((progress - p.u) * 21 + (progress === 1 ? .75 : 0));
       const shimmer = .67 + .33 * Math.sin(time * (1 + p.twinkle * 2.1) + p.phase);
+      projectPoint(p);
       const depth = .64 + p.depth * .24;
-      const size = (.45 + p.size ** 2 * 1.32) * clamp(treeHeight / 465, .72, 1.5);
+      const size = (.45 + p.size ** 2 * 1.32) * clamp(treeHeight / 465, .72, 1.5) * p.sizeScale;
       const alpha = depth * settle * (.29 + .71 * shimmer);
       ctx.globalAlpha = alpha;
       ctx.fillStyle = treeLight.dust[p.size > .73 ? 2 : p.phase > Math.PI ? 1 : 0];
-      ctx.fillRect(p.x, p.y, size, size);
-      if (p.twinkle > .989) stamp(ctx, treeLight.sprite, p.x, p.y, 3 + p.size * 9, alpha * .72);
+      ctx.fillRect(p.sx, p.sy, size, size);
+      if (p.twinkle > .989) stamp(ctx, treeLight.sprite, p.sx, p.sy, (3 + p.size * 9) * p.sizeScale, alpha * .72);
     }
     ctx.globalAlpha = 1;
   }
@@ -711,9 +851,10 @@
       const fraction = clamp(elapsed / p.life);
       const origin = track[Math.round(p.u * steps)];
       const distance = radius * (.032 + fraction * .31) * p.speed;
-      ctx.globalAlpha = (1 - fraction) ** 2 * p.speed;
-      ctx.fillRect(origin.x + Math.cos(p.angle) * distance,
-        origin.y + Math.sin(p.angle) * distance * .65 + fraction ** 2 * 8, p.size, p.size);
+      project(origin.x + Math.cos(p.angle) * distance, origin.y + fraction ** 2 * 8,
+        origin.z + Math.sin(p.angle) * distance, mote);
+      ctx.globalAlpha = (1 - fraction) ** 2 * p.speed * (.78 + .15 * mote.depth);
+      ctx.fillRect(mote.sx, mote.sy, p.size * mote.sizeScale, p.size * mote.sizeScale);
     }
     ctx.globalAlpha = 1;
   }
@@ -722,21 +863,23 @@
     if (after <= 0) return;
     for (const p of bulbs) {
       const alpha = smooth(clamp((after - p.size * .86) / .85)) * (.82 + .18 * Math.sin(time * 1.8 + p.phase));
+      projectPoint(p);
       const size = (10 + p.size * 12) * clamp(treeHeight / 440, .7, 1.6);
-      stamp(ctx, starLight.ornaments[p.color], p.x, p.y, size, alpha * (p.depth > 0 ? 1 : .72));
+      stamp(ctx, starLight.ornaments[p.color], p.sx, p.sy, size * p.sizeScale, alpha * (.83 + .12 * p.depth));
     }
     ctx.globalAlpha = 1;
   }
 
-  function star(x, y, after) {
+  function star(x, y, after, perspective, brightness) {
     const opening = smooth(clamp(after / .56));
     const burst = after > 0 ? 1.3 * Math.exp(-after * 1.8) * clamp(after * 9) : 0;
-    const core = clamp(treeHeight * .028, 7, 22) * (1 + opening * .32 + burst * .25);
+    const core = clamp(treeHeight * .028, 7, 22) * (1 + opening * .32 + burst * .25) * perspective;
     const { ray, facets } = starLight;
-    stamp(ctx, starLight.sprite, x, y, core * (4.5 + 3 * opening + burst * 3), .86);
+    stamp(ctx, starLight.sprite, x, y, core * (4.5 + 3 * opening + burst * 3), .86 * brightness);
     ctx.globalAlpha = 1;
     ctx.save();
     ctx.translate(x, y);
+    ctx.globalAlpha = brightness;
     for (let n = 0; n < 8; n++) {
       ctx.rotate(TAU / 8);
       const reach = core * (1.45 + opening * (n % 2 ? 2.1 : .48) + burst * 1.4)
@@ -754,6 +897,7 @@
       polygon(ctx, [[0, 0], points[i], points[(i + 1) % 10]], facets[i % 2 ? 1 : 2]);
     }
     ctx.restore();
+    ctx.globalAlpha = 1;
   }
 
   function drawSnow() {
@@ -777,14 +921,22 @@
       paintAurora(time);
       auroraAt = time;
     }
-    ctx.drawImage(landscape, 0, 0, w, h);
+    // 远景只做微小水平视差，额外的横向留边防止露出空白。
+    const parallax = playing ? Math.sin(view.yaw) * Math.min(8, w * .012) : 0;
+    ctx.drawImage(landscape, parallax * .6 - 5, 0, w + 10, h);
     ctx.globalCompositeOperation = 'screen';
-    ctx.drawImage(aurora, 0, 0, w, h);
+    ctx.drawImage(aurora, parallax - 8, 0, w + 16, h);
     if (playing) drawTree();
     drawSnow();
     ctx.globalCompositeOperation = 'source-over';
   }
   function drawTree() {
+    syaw = Math.sin(view.yaw);
+    cyaw = Math.cos(view.yaw);
+    spitch = Math.sin(view.pitch);
+    cpitch = Math.cos(view.pitch);
+    camera = radius * 7 / view.zoom;
+    scale = view.zoom;
     const progress = clamp(age / duration);
     const after = age - duration;
     groundLights(progress);
@@ -794,14 +946,15 @@
       if (after < 1.3) spray(progress);
       ornaments(after);
     }
-    const lead = spiral(progress);
+    const head = spiral(progress);
+    project(head.x, head.y, head.z, lead);
     if (progress > .045) {
-      const reflectedX = cx + (lead.x - cx) * .88;
+      const reflectedX = cx + (lead.sx - cx) * .88;
       haze(ctx, reflectedX, base + radius * .19 + progress * radius * .19,
         radius * .18, radius * .022, treeLight.reflection, .19 * (1 - progress * .55));
     }
     ctx.globalAlpha = 1;
-    star(lead.x, lead.y, after);
+    star(lead.sx, lead.sy, after, lead.sizeScale, .85 + .1 * lead.depth);
   }
 
   function setGreeting(visible) {
@@ -813,7 +966,10 @@
     const delta = previous === undefined ? 0 : (stamp - previous) / 1000;
     previous = stamp;
     time += delta;
-    if (playing) age += delta;
+    if (playing) {
+      age += delta;
+      updateView(delta);
+    }
     render();
     if (playing && age >= duration + .52 && !greeting.classList.contains('show')) setGreeting(true);
     if (!document.hidden && !reduceMotion.matches) frameId = requestAnimationFrame(tick);
@@ -1166,6 +1322,12 @@
 
   function openCreator() {
     playing = false;
+    for (const id of pointers.keys()) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    pointers.clear();
+    stopViewMotion();
+    canvas.classList.remove('interactive', 'dragging');
+    resetViewButton.hidden = true;
+    dismissHint();
     music.pause();
     age = 0;
     pinned = hovered = false;
@@ -1185,6 +1347,13 @@
   }
   function showPlayer(fromCreator = false) {
     playing = true;
+    canvas.classList.add('interactive');
+    resetViewButton.hidden = false;
+    if (!hintShown) {
+      hintShown = true;
+      hint.classList.add('visible');
+      hintTimer = setTimeout(dismissHint, 4500);
+    }
     syncMusicControls();
     if (fromCreator) {
       creator.close();
